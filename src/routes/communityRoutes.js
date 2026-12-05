@@ -25,4 +25,10 @@ router.get('/:id/requests', communityController.getJoinRequests);
 router.patch('/:id/members/:memberId/approve', communityController.approveMember);
 router.patch('/:id/members/:memberId/reject', communityController.rejectMember);
 
+// Member list & moderation (kick, ban, unban)
+router.get('/:id/members', communityController.getCircleMembers);
+router.delete('/:id/members/:memberId', communityController.removeMember);
+router.patch('/:id/members/:memberId/ban', communityController.banMember);
+router.patch('/:id/members/:memberId/unban', communityController.unbanMember);
+
 module.exports = router;

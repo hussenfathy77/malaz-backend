@@ -32,7 +32,7 @@ const httpServer = http.createServer(app);
 initSocket(httpServer);
 
 // Global Middlewares
-app.use(helmet());
+app.use(helmet({ crossOriginResourcePolicy: false }));
 app.use(cors());
 app.use(express.json());
 app.use('/public', express.static(path.join(__dirname, '../public')));

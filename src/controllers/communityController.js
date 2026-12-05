@@ -124,6 +124,54 @@ const rejectMember = async(req, res, next) => {
     }
 };
 
+const getCircleMembers = async(req, res, next) => {
+    try {
+        const members = await communityService.getCircleMembers(req.user.id, req.params.id);
+        res.status(200).json({ status: 'success', results: members.length, data: { members } });
+    } catch (error) {
+        next(error);
+    }
+};
+
+const removeMember = async(req, res, next) => {
+    try {
+        const result = await communityService.removeMember(req.user.id, req.params.id, req.params.memberId);
+        try {
+            getIo().to(`circle:${req.params.id}`).emit('member-removed', {
+                circleId: req.params.id,
+                memberId: req.params.memberId
+            });
+        } catch (_) {}
+        res.status(200).json({ status: 'success', message: result.message });
+    } catch (error) {
+        next(error);
+    }
+};
+
+const banMember = async(req, res, next) => {
+    try {
+        const member = await communityService.banMember(req.user.id, req.params.id, req.params.memberId);
+        try {
+            getIo().to(`circle:${req.params.id}`).emit('member-banned', {
+                circleId: req.params.id,
+                memberId: req.params.memberId
+            });
+        } catch (_) {}
+        res.status(200).json({ status: 'success', data: { member } });
+    } catch (error) {
+        next(error);
+    }
+};
+
+const unbanMember = async(req, res, next) => {
+    try {
+        const member = await communityService.unbanMember(req.user.id, req.params.id, req.params.memberId);
+        res.status(200).json({ status: 'success', data: { member } });
+    } catch (error) {
+        next(error);
+    }
+};
+
 module.exports = {
     getCircles,
     joinCircle,
@@ -134,5 +182,9 @@ module.exports = {
     leaveCircle,
     getJoinRequests,
     approveMember,
-    rejectMember
+    rejectMember,
+    getCircleMembers,
+    removeMember,
+    banMember,
+    unbanMember
 };

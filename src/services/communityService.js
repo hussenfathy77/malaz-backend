@@ -28,7 +28,12 @@ const joinSafeCircle = async (userId, circleId) => {
     const existingMember = await prisma.safeCircleMember.findUnique({
         where: { user_id_circle_id: { user_id: userId, circle_id: circleId } }
     });
-    if (existingMember) throw new AppError('You already have a pending or active membership for this circle', 400);
+    if (existingMember) {
+        if (existingMember.status === 'BANNED') {
+            throw new AppError('You have been banned from this circle', 403);
+        }
+        throw new AppError('You already have a pending or active membership for this circle', 400);
+    }
 
     // Join as PENDING — requires admin/creator approval
     return await prisma.safeCircleMember.create({
@@ -42,12 +47,24 @@ const joinSafeCircle = async (userId, circleId) => {
 };
 
 const getMessages = async (userId, circleId, page = 1, limit = 50) => {
-    const member = await prisma.safeCircleMember.findUnique({
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    const isPlatformAdmin = user?.role === 'ADMIN';
+
+    let member = await prisma.safeCircleMember.findUnique({
         where: { user_id_circle_id: { user_id: userId, circle_id: circleId } }
     });
 
+    if (isPlatformAdmin && !member) {
+        member = await prisma.safeCircleMember.create({
+            data: { user_id: userId, circle_id: circleId, role: 'ADMIN', status: 'APPROVED' }
+        });
+    }
+
     if (!member) throw new AppError('You must be a member of this circle to view messages', 403);
-    if (member.status !== 'APPROVED' && member.role !== 'ADMIN') {
+    if (member.status === 'BANNED') {
+        throw new AppError('You have been banned from this circle', 403);
+    }
+    if (!isPlatformAdmin && member.status !== 'APPROVED' && member.role !== 'ADMIN') {
         throw new AppError('Your membership is pending approval', 403);
     }
 
@@ -67,12 +84,24 @@ const getMessages = async (userId, circleId, page = 1, limit = 50) => {
 };
 
 const sendMessage = async (userId, circleId, content) => {
-    const member = await prisma.safeCircleMember.findUnique({
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    const isPlatformAdmin = user?.role === 'ADMIN';
+
+    let member = await prisma.safeCircleMember.findUnique({
         where: { user_id_circle_id: { user_id: userId, circle_id: circleId } }
     });
 
+    if (isPlatformAdmin && !member) {
+        member = await prisma.safeCircleMember.create({
+            data: { user_id: userId, circle_id: circleId, role: 'ADMIN', status: 'APPROVED' }
+        });
+    }
+
     if (!member) throw new AppError('You must be a member of this circle to send messages', 403);
-    if (member.status !== 'APPROVED' && member.role !== 'ADMIN') {
+    if (member.status === 'BANNED') {
+        throw new AppError('You have been banned from this circle', 403);
+    }
+    if (!isPlatformAdmin && member.status !== 'APPROVED' && member.role !== 'ADMIN') {
         throw new AppError('Your membership is pending approval', 403);
     }
 
@@ -134,12 +163,15 @@ const getJoinRequests = async (userId, circleId) => {
     const circle = await prisma.safeCircle.findUnique({ where: { id: circleId } });
     if (!circle) throw new AppError('Circle not found', 404);
 
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    const isPlatformAdmin = user?.role === 'ADMIN';
+
     const isAdmin = await prisma.safeCircleMember.findFirst({
         where: { user_id: userId, circle_id: circleId, role: 'ADMIN' }
     });
     const isCreator = circle.created_by_user_id === userId;
 
-    if (!isAdmin && !isCreator) throw new AppError('Only circle admins can view join requests', 403);
+    if (!isPlatformAdmin && !isAdmin && !isCreator) throw new AppError('Only circle admins can view join requests', 403);
 
     return await prisma.safeCircleMember.findMany({
         where: { circle_id: circleId, status: 'PENDING' },
@@ -151,11 +183,14 @@ const approveMember = async (userId, circleId, memberId) => {
     const circle = await prisma.safeCircle.findUnique({ where: { id: circleId } });
     if (!circle) throw new AppError('Circle not found', 404);
 
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    const isPlatformAdmin = user?.role === 'ADMIN';
+
     const isAdmin = await prisma.safeCircleMember.findFirst({
         where: { user_id: userId, circle_id: circleId, role: 'ADMIN' }
     });
     const isCreator = circle.created_by_user_id === userId;
-    if (!isAdmin && !isCreator) throw new AppError('Only circle admins can approve members', 403);
+    if (!isPlatformAdmin && !isAdmin && !isCreator) throw new AppError('Only circle admins can approve members', 403);
 
     const memberRecord = await prisma.safeCircleMember.findUnique({ where: { id: memberId } });
     if (!memberRecord || memberRecord.circle_id !== circleId) throw new AppError('Member request not found', 404);
@@ -171,17 +206,150 @@ const rejectMember = async (userId, circleId, memberId) => {
     const circle = await prisma.safeCircle.findUnique({ where: { id: circleId } });
     if (!circle) throw new AppError('Circle not found', 404);
 
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    const isPlatformAdmin = user?.role === 'ADMIN';
+
     const isAdmin = await prisma.safeCircleMember.findFirst({
         where: { user_id: userId, circle_id: circleId, role: 'ADMIN' }
     });
     const isCreator = circle.created_by_user_id === userId;
-    if (!isAdmin && !isCreator) throw new AppError('Only circle admins can reject members', 403);
+    if (!isPlatformAdmin && !isAdmin && !isCreator) throw new AppError('Only circle admins can reject members', 403);
 
     const memberRecord = await prisma.safeCircleMember.findUnique({ where: { id: memberId } });
     if (!memberRecord || memberRecord.circle_id !== circleId) throw new AppError('Member request not found', 404);
 
     await prisma.safeCircleMember.delete({ where: { id: memberId } });
     return { message: 'Member request rejected' };
+};
+
+const getCircleMembers = async (userId, circleId) => {
+    const circle = await prisma.safeCircle.findUnique({ where: { id: circleId } });
+    if (!circle) throw new AppError('Circle not found', 404);
+
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    const isPlatformAdmin = user?.role === 'ADMIN';
+
+    const member = await prisma.safeCircleMember.findUnique({
+        where: { user_id_circle_id: { user_id: userId, circle_id: circleId } }
+    });
+
+    if (!isPlatformAdmin && !member) {
+        throw new AppError('You must be a member or administrator to view circle participants', 403);
+    }
+
+    return await prisma.safeCircleMember.findMany({
+        where: { circle_id: circleId },
+        include: {
+            user: {
+                select: {
+                    id: true,
+                    full_name: true,
+                    email: true,
+                    role: true,
+                    profile_pic: true,
+                    account_status: true
+                }
+            }
+        },
+        orderBy: [{ role: 'asc' }, { joined_at: 'asc' }]
+    });
+};
+
+const removeMember = async (userId, circleId, memberId) => {
+    const circle = await prisma.safeCircle.findUnique({ where: { id: circleId } });
+    if (!circle) throw new AppError('Circle not found', 404);
+
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    const isPlatformAdmin = user?.role === 'ADMIN';
+
+    const isAdmin = await prisma.safeCircleMember.findFirst({
+        where: { user_id: userId, circle_id: circleId, role: 'ADMIN' }
+    });
+    const isCreator = circle.created_by_user_id === userId;
+
+    if (!isPlatformAdmin && !isAdmin && !isCreator) {
+        throw new AppError('Only circle admins or platform administrators can remove members', 403);
+    }
+
+    const memberRecord = await prisma.safeCircleMember.findUnique({ where: { id: memberId } });
+    if (!memberRecord || memberRecord.circle_id !== circleId) {
+        throw new AppError('Member not found in this circle', 404);
+    }
+
+    if (memberRecord.user_id === userId) {
+        throw new AppError('You cannot remove yourself with this action', 400);
+    }
+
+    await prisma.safeCircleMember.delete({ where: { id: memberId } });
+    return { message: 'Member removed from circle' };
+};
+
+const banMember = async (userId, circleId, memberId) => {
+    const circle = await prisma.safeCircle.findUnique({ where: { id: circleId } });
+    if (!circle) throw new AppError('Circle not found', 404);
+
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    const isPlatformAdmin = user?.role === 'ADMIN';
+
+    const isAdmin = await prisma.safeCircleMember.findFirst({
+        where: { user_id: userId, circle_id: circleId, role: 'ADMIN' }
+    });
+    const isCreator = circle.created_by_user_id === userId;
+
+    if (!isPlatformAdmin && !isAdmin && !isCreator) {
+        throw new AppError('Only circle admins or platform administrators can ban members', 403);
+    }
+
+    const memberRecord = await prisma.safeCircleMember.findUnique({ where: { id: memberId } });
+    if (!memberRecord || memberRecord.circle_id !== circleId) {
+        throw new AppError('Member not found in this circle', 404);
+    }
+
+    if (memberRecord.user_id === userId) {
+        throw new AppError('You cannot ban yourself', 400);
+    }
+
+    return await prisma.safeCircleMember.update({
+        where: { id: memberId },
+        data: { status: 'BANNED' },
+        include: {
+            user: {
+                select: { id: true, full_name: true, email: true }
+            }
+        }
+    });
+};
+
+const unbanMember = async (userId, circleId, memberId) => {
+    const circle = await prisma.safeCircle.findUnique({ where: { id: circleId } });
+    if (!circle) throw new AppError('Circle not found', 404);
+
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    const isPlatformAdmin = user?.role === 'ADMIN';
+
+    const isAdmin = await prisma.safeCircleMember.findFirst({
+        where: { user_id: userId, circle_id: circleId, role: 'ADMIN' }
+    });
+    const isCreator = circle.created_by_user_id === userId;
+
+    if (!isPlatformAdmin && !isAdmin && !isCreator) {
+        throw new AppError('Only circle admins or platform administrators can unban members', 403);
+    }
+
+    const memberRecord = await prisma.safeCircleMember.findUnique({ where: { id: memberId } });
+    if (!memberRecord || memberRecord.circle_id !== circleId) {
+        throw new AppError('Member not found in this circle', 404);
+    }
+
+    return await prisma.safeCircleMember.update({
+        where: { id: memberId },
+        data: { status: 'APPROVED' },
+        include: {
+            user: {
+                select: { id: true, full_name: true, email: true }
+            }
+        }
+    });
 };
 
 module.exports = {
@@ -194,5 +362,9 @@ module.exports = {
     leaveSafeCircle,
     getJoinRequests,
     approveMember,
-    rejectMember
+    rejectMember,
+    getCircleMembers,
+    removeMember,
+    banMember,
+    unbanMember
 };

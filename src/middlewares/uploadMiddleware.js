@@ -13,15 +13,24 @@ const storage = multer.diskStorage({
     cb(null, uploadDir);
   },
   filename: function (req, file, cb) {
+    let ext = path.extname(file.originalname || '');
+    if (!ext) {
+      if (file.mimetype === 'image/png') ext = '.png';
+      else if (file.mimetype === 'application/pdf') ext = '.pdf';
+      else ext = '.jpg';
+    }
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, file.fieldname + '-' + uniqueSuffix + path.extname(file.originalname));
+    cb(null, file.fieldname + '-' + uniqueSuffix + ext);
   }
 });
 
 const fileFilter = (req, file, cb) => {
-  // Accept images and PDFs only
-  const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/jpg', 'application/pdf'];
-  if (allowedMimeTypes.includes(file.mimetype)) {
+  const mime = (file.mimetype || '').toLowerCase();
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  const isImage = mime.startsWith('image/') || mime === 'image' || ['.jpg', '.jpeg', '.png', '.webp', '.heic'].includes(ext);
+  const isPdf = mime === 'application/pdf' || ext === '.pdf';
+
+  if (isImage || isPdf) {
     cb(null, true);
   } else {
     cb(new Error('Invalid file type. Only JPEG, PNG, and PDF are allowed.'), false);

@@ -13,6 +13,9 @@ const updateDoctorSchema = z.object({
   specialization: z.string().optional(),
   session_price: z.number().positive().optional(),
   bio: z.string().optional(),
+  latitude: z.number().optional().nullable(),
+  longitude: z.number().optional().nullable(),
+  address: z.string().optional().nullable(),
 });
 
 module.exports = {
