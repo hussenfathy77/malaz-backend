@@ -53,9 +53,12 @@ const getUnverifiedDoctors = async () => {
     include: {
       user: {
         select: {
+          id: true,
           full_name: true,
           email: true,
-          profile_pic: true
+          profile_pic: true,
+          account_status: true,
+          created_at: true,
         }
       }
     }

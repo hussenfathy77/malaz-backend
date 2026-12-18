@@ -36,6 +36,7 @@ const getAllVerifiedDoctors = async(query) => {
                     select: {
                         full_name: true,
                         email: true,
+                        profile_pic: true,
                     }
                 },
                 working_hours: true,
@@ -66,6 +67,7 @@ const getDoctorById = async(doctorId) => {
                 select: {
                     full_name: true,
                     email: true,
+                    profile_pic: true,
                 }
             },
             working_hours: true,
@@ -104,10 +106,6 @@ const updateDoctorProfile = async(userId, data) => {
         const doctorData = {};
         if (data.specialization) doctorData.specialization = data.specialization;
         if (data.session_price) doctorData.session_price = data.session_price;
-        if (data.bio !== undefined) doctorData.bio = data.bio;
-        if (data.latitude !== undefined) doctorData.latitude = data.latitude;
-        if (data.longitude !== undefined) doctorData.longitude = data.longitude;
-        if (data.address !== undefined) doctorData.address = data.address;
         if (data.bio !== undefined) doctorData.bio = data.bio;
         if (data.latitude !== undefined) doctorData.latitude = data.latitude;
         if (data.longitude !== undefined) doctorData.longitude = data.longitude;

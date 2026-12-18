@@ -35,11 +35,28 @@ const errorHandler = (err, req, res, next) => {
     error = new AppError(message, 401);
   }
 
+  // Handle Multer upload errors
+  if (err.code === 'LIMIT_FILE_SIZE') {
+    const message = 'The uploaded file is too large. Maximum allowed size is 5 MB.';
+    error = new AppError(message, 413);
+  }
+  if (err.code === 'LIMIT_UNEXPECTED_FILE') {
+    const message = 'Unexpected file field. Please try uploading again.';
+    error = new AppError(message, 400);
+  }
+
   // Handle Zod Validation errors
   if (err.name === 'ZodError' || err.issues) {
     const issues = err.issues || error.issues;
     if (issues && Array.isArray(issues)) {
-      const message = issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join(', ');
+      const message = issues
+        .map(issue => {
+          const field = issue.path && issue.path.length > 0
+            ? issue.path.join(' ').replace(/_/g, ' ')
+            : '';
+          return field ? `${field.charAt(0).toUpperCase() + field.slice(1)}: ${issue.message}` : issue.message;
+        })
+        .join('. ');
       error = new AppError(message, 400);
     }
   }

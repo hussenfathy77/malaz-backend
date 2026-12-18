@@ -15,6 +15,7 @@
     "type": "commonjs",
     "dependencies": {
         "@prisma/client": "^5.21.1",
+        "agora-token": "^2.0.7",
         "bcryptjs": "^3.0.3",
         "cors": "^2.8.6",
         "dotenv": "^18.0.5",

@@ -1,3 +1,4 @@
+const { RtcTokenBuilder, RtcRole } = require('agora-token');
 const prisma = require('../config/db');
 const AppError = require('../utils/AppError');
 
@@ -352,6 +353,55 @@ const unbanMember = async (userId, circleId, memberId) => {
     });
 };
 
+const getCircleMeetingToken = async (userId, userRole, circleId) => {
+    const circle = await prisma.safeCircle.findUnique({ where: { id: circleId } });
+    if (!circle) {
+        throw new AppError('Safe circle not found', 404);
+    }
+
+    const normalizedRole = (userRole || '').toUpperCase();
+    if (normalizedRole !== 'ADMIN' && circle.created_by !== userId) {
+        const membership = await prisma.safeCircleMember.findFirst({
+            where: { circle_id: circleId, user_id: userId, status: 'APPROVED' }
+        });
+        if (!membership) {
+            throw new AppError('You must be an approved member of this circle to join the group meeting.', 403);
+        }
+    }
+
+    const appId = process.env.AGORA_APP_ID;
+    const appCertificate = process.env.AGORA_APP_CERTIFICATE;
+    if (!appId || !appCertificate) {
+        throw new AppError('Group video meetings are not configured on the server yet.', 503);
+    }
+
+    // Isolated channel namespace for Safe Circle group meetings (never collides with 1-on-1 appointments)
+    const channelName = `malaz_circle_${circleId}`;
+    const hexPrefix = (userId || '').replace(/-/g, '').slice(0, 7);
+    const uid = (parseInt(hexPrefix, 16) || Math.floor(Math.random() * 900000) + 1000) % 2147483000;
+    const expirationTimeInSeconds = 3600;
+    const currentTimestamp = Math.floor(Date.now() / 1000);
+    const privilegeExpiredTs = currentTimestamp + expirationTimeInSeconds;
+
+    const token = RtcTokenBuilder.buildTokenWithUid(
+        appId,
+        appCertificate,
+        channelName,
+        uid,
+        RtcRole.PUBLISHER,
+        privilegeExpiredTs,
+        privilegeExpiredTs
+    );
+
+    return {
+        appId,
+        channelName,
+        token,
+        uid,
+        circleName: circle.name,
+    };
+};
+
 module.exports = {
     getSafeCircles,
     joinSafeCircle,
@@ -366,5 +416,6 @@ module.exports = {
     getCircleMembers,
     removeMember,
     banMember,
-    unbanMember
+    unbanMember,
+    getCircleMeetingToken
 };

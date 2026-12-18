@@ -39,4 +39,11 @@ router.post(
   appointmentController.payAppointment
 );
 
+// Agora RTC Token for online telehealth video session
+router.get(
+  '/:id/agora-token',
+  roleMiddleware('PATIENT', 'DOCTOR'),
+  appointmentController.getAgoraToken
+);
+
 module.exports = router;

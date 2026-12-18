@@ -10,7 +10,6 @@ const bookAppointmentSchema = z.object({
 
 const updateAppointmentStatusSchema = z.object({
   status: z.enum(['CONFIRMED', 'COMPLETED', 'CANCELLED', 'NO_SHOW']),
-  meeting_link: z.string().url().optional(),
 });
 
 module.exports = {

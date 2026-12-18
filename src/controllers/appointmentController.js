@@ -71,9 +71,28 @@ const payAppointment = async (req, res, next) => {
   }
 };
 
+const getAgoraToken = async (req, res, next) => {
+  try {
+    const sessionId = req.params.sessionId || req.params.id;
+    const agoraCredentials = await appointmentService.getSessionAgoraToken(
+      req.user.id,
+      req.user.role,
+      sessionId
+    );
+
+    res.status(200).json({
+      status: 'success',
+      data: agoraCredentials,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   bookAppointment,
   updateAppointmentStatus,
   getUserAppointments,
   payAppointment,
+  getAgoraToken,
 };

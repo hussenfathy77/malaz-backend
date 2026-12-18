@@ -31,4 +31,7 @@ router.delete('/:id/members/:memberId', communityController.removeMember);
 router.patch('/:id/members/:memberId/ban', communityController.banMember);
 router.patch('/:id/members/:memberId/unban', communityController.unbanMember);
 
+// Isolated Agora Group Meeting token for Safe Circles
+router.get('/:id/meeting-token', communityController.getCircleMeetingToken);
+
 module.exports = router;

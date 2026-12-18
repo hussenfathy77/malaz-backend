@@ -172,6 +172,19 @@ const unbanMember = async(req, res, next) => {
     }
 };
 
+const getCircleMeetingToken = async(req, res, next) => {
+    try {
+        const meetingData = await communityService.getCircleMeetingToken(
+            req.user.id,
+            req.user.role,
+            req.params.id
+        );
+        res.status(200).json({ status: 'success', data: meetingData });
+    } catch (error) {
+        next(error);
+    }
+};
+
 module.exports = {
     getCircles,
     joinCircle,
@@ -186,5 +199,6 @@ module.exports = {
     getCircleMembers,
     removeMember,
     banMember,
-    unbanMember
+    unbanMember,
+    getCircleMeetingToken
 };

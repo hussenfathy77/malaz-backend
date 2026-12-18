@@ -1,5 +1,18 @@
+const { RtcTokenBuilder, RtcRole } = require('agora-token');
 const prisma = require('../config/db');
 const AppError = require('../utils/AppError');
+
+const AGORA_TOKEN_EXPIRY_SECONDS = 3600;
+
+/**
+ * Generates a deterministic, positive 32-bit unsigned integer UID for Agora
+ * so the Doctor and Patient in a session always receive distinct non-zero UIDs.
+ */
+const buildAgoraUid = (userId, normalizedRole) => {
+  const hexPrefix = (userId || '').replace(/-/g, '').slice(0, 7);
+  const base = parseInt(hexPrefix, 16) || 1;
+  return base * 2 + (normalizedRole === 'DOCTOR' ? 1 : 2);
+};
 
 const bookAppointment = async (userId, data) => {
   // Find Patient ID
@@ -18,6 +31,24 @@ const bookAppointment = async (userId, data) => {
   // Critical Section: Prevent Double Booking using Serializable Transaction
   const appointment = await prisma.$transaction(
     async (tx) => {
+      // 0. Prevent duplicate active booking by the same patient with the same doctor
+      const existingActiveWithDoctor = await tx.appointment.findFirst({
+        where: {
+          patient_id: patient.id,
+          doctor_id: data.doctor_id,
+          status: {
+            in: ['PENDING', 'CONFIRMED'],
+          },
+        },
+      });
+
+      if (existingActiveWithDoctor) {
+        throw new AppError(
+          'You already have an active appointment with this doctor. Please complete or cancel it before booking another session.',
+          409
+        );
+      }
+
       // 1. Check for overlapping appointments for the doctor
       const overlapping = await tx.appointment.findFirst({
         where: {
@@ -135,9 +166,6 @@ const updateAppointmentStatus = async (userId, userRole, appointmentId, data) =>
   }
 
   const updateData = { status: data.status };
-  if (data.meeting_link && normalizedRole === 'DOCTOR') {
-    updateData.meeting_link = data.meeting_link;
-  }
 
   const updatedAppointment = await prisma.appointment.update({
     where: { id: appointmentId },
@@ -237,9 +265,76 @@ const payAppointment = async (userId, appointmentId) => {
   return updatedAppointment;
 };
 
+const getSessionAgoraToken = async (userId, userRole, sessionId) => {
+  const appointment = await prisma.appointment.findUnique({
+    where: { id: sessionId },
+    include: {
+      patient: true,
+      doctor: true,
+    },
+  });
+
+  if (!appointment) {
+    throw new AppError('Session appointment not found', 404);
+  }
+
+  const normalizedRole = userRole.toUpperCase();
+  const isAuthorizedPatient =
+    normalizedRole === 'PATIENT' && appointment.patient?.user_id === userId;
+  const isAuthorizedDoctor =
+    normalizedRole === 'DOCTOR' && appointment.doctor?.user_id === userId;
+
+  if (!isAuthorizedPatient && !isAuthorizedDoctor) {
+    throw new AppError('You do not have permission to join this session', 403);
+  }
+
+  if (appointment.appointment_type === 'OFFLINE') {
+    throw new AppError('Video calls are only available for online appointments', 400);
+  }
+
+  if (appointment.status.toUpperCase() !== 'CONFIRMED') {
+    throw new AppError('Video session is only available for confirmed appointments', 400);
+  }
+
+  const appId = process.env.AGORA_APP_ID?.trim();
+  const appCertificate = process.env.AGORA_APP_CERTIFICATE?.trim();
+
+  if (
+    !appId ||
+    !appCertificate ||
+    appId.startsWith('your_') ||
+    appCertificate.startsWith('your_')
+  ) {
+    throw new AppError(
+      'Agora credentials (AGORA_APP_ID and AGORA_APP_CERTIFICATE) are not configured on the server.',
+      500
+    );
+  }
+
+  const channelName = appointment.id;
+  const uid = buildAgoraUid(userId, normalizedRole);
+  const token = RtcTokenBuilder.buildTokenWithUid(
+    appId,
+    appCertificate,
+    channelName,
+    uid,
+    RtcRole.PUBLISHER,
+    AGORA_TOKEN_EXPIRY_SECONDS,
+    AGORA_TOKEN_EXPIRY_SECONDS
+  );
+
+  return {
+    appId,
+    channelName,
+    token,
+    uid,
+  };
+};
+
 module.exports = {
   bookAppointment,
   updateAppointmentStatus,
   getUserAppointments,
   payAppointment,
+  getSessionAgoraToken,
 };
